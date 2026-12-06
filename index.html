@@ -145,9 +145,10 @@ function go(v, p = null) { view = v; param = p; render(); window.scrollTo(0, 0);
 function render() {
   const app = $('#app');
   if (view === 'quiz') return renderQuiz(app);
-  const body = view === 'list' ? listView() : view === 'notes' ? notesView() : view === 'result' ? resultView() : view === 'map' ? mapView() : view === 'memo' ? memoView() : homeView();
+  const body = view === 'list' ? listView() : view === 'notes' ? notesView() : view === 'result' ? resultView() : view === 'map' ? mapView() : view === 'memo' ? memoView() : view === 'admin' ? adminView() : homeView();
   app.innerHTML = `<div class="wrap">${body}</div>`;
   bind();
+  if (view === 'admin') bindAdmin();
 }
 
 /* ---------- 홈 ---------- */
@@ -185,6 +186,7 @@ function homeView() {
       <button class="tile" data-act="bm" ${bm ? '' : 'disabled'}><span class="eyebrow">북마크</span><span class="n">${bm}</span><span class="small muted">별표한 문제</span></button>
     </div>
     <button class="btn sub block small" data-go="notes">전사 메모 · 출처 · 진행 초기화</button>
+    <button class="btn sub block small" data-go="admin">관리자용 🔒</button>
   </div>`;
 }
 
@@ -423,6 +425,151 @@ function memoView() {
       ${m.memo.map(t => `<div class="ans small">${esc(t)}</div>`).join('')}
     </section>`).join('') : ''; }).join('')}
   </div>`;
+}
+
+/* ---------- 관리자용 (Claude가 고른 예상 서술형 + O/X X 모음) ----------
+   고른 기준·이유는 Claude 판단이고, ev의 메모 문장은 교안 PDF 주석 원문 그대로.
+   문항·답안은 questions.json(해답편 원문)에서 가져온다. */
+const ADMIN_HASH = '758539c4a90b4de417d0f3c062e760cd587b08d68503b856cec48c0cd4a036f9';
+const PICKS = [
+  {t: 1, g: '13-서술②', why: '교안에서 "문제내기 중요한 파트"라고 직접 말한 곳은 여기뿐이에요. 요구사항 2 (1) 재고조사표의 통제방법이 p.10 태그 회수 설명과 그대로 겹쳐요.', ev: [
+    ['제13장 p.2 메모', '재고자산 실사 입회가 가장 중요 문제내기 중요한 파트'],
+    ['제13장 p.10 메모', '종이 태그를 쓰는 옛날 시스템에서는 태그를 통제하는 것이 핵심이기 떄문에 회수를 해오고 다 들어오고 분실된 게 없어야하기 떄문에 회수하는 절차를 꼭 수행해야하고']]},
+  {t: 1, g: '13-서술③', why: '같은 실사 입회 파트예요. "빠짐없이, 중복 없이" 세는 실사절차는 p.10 태그 통제 설명과 p.9 독립적인 실사자 메모와 맞닿아 있어요.', ev: [
+    ['제13장 p.9 메모', '실사는 창고 담당자가 아니라 독립적인 사람'],
+    ['제13장 p.10 메모', '실사가 누락됐는데 수락만 붙이는 거, 중복 이런 게 시스템적으로 통제되기 떄문에']]},
+  {t: 1, g: '13-서술④', ids: ['TB13-E4-3'], why: '실재성 확인 절차에서 잘못된 곳을 찾는 문제예요. 테스트 실사를 설명한 메모가 두 쪽에 있어요.', ev: [
+    ['제13장 p.8 메모', '일부는 테스트 실사를 하여 실재성을 확인하고'],
+    ['제13장 p.11 메모', '테스트 실사 <- 기준서에서 말하는 감사인이 직접 실사하는 경우']]},
+  {t: 1, g: '9-서술⑦', ids: ['TB9-E7-3', 'TB9-E7-4'], why: '외부조회는 p.27~31에 걸쳐 길게 설명했어요. 요구사항 4(경영진이 조회서 2곳의 발송을 거부)는 p.31 메모와 상황이 같아요.', ev: [
+    ['제09장 p.27 메모', '실재성과 완전성을 나눠서 볼때 누구에게 보내야할까?'],
+    ['제09장 p.29 메모', '적극적 조회와 소극적 조회의 차이 알기.'],
+    ['제09장 p.31 메모', '일부 조회대상에 대해서는 조회서 발송을 거부하면(경향? 등이 있으니까) 이유를 검토하고 감사범위제한이 아니면 조회서 발송을 하지않고 대체적 절차를 통해서 신뢰성을 확인한다.']]},
+  {t: 1, g: '9-서술⑤', why: '조회 회신에 차이가 있을 때 하는 후속 절차예요. p.32에서 대체적 절차와 후속 회수 확인을 설명했어요.', ev: [
+    ['제09장 p.32 메모', '후속적인 거래들을 보면 회수된 것 만큼은 매출채권'],
+    ['제09장 p.32 메모', '조회결과를 갖고 재무제표에 반영함과 동시에 내부통제 평가를 업데이트 해야한다.']]},
+  {t: 1, g: '14-서술⑥', why: '중간고사 때 현금 환금성처럼, 이번엔 현금 과대계상과 수표 돌려막기를 예까지 들어 두 쪽에 걸쳐 설명했어요. 지문 첫 문장("현금거래의 내부통제가 매우 취약하다")이 p.21 슬라이드 문구와 같아요.', ev: [
+    ['제14장 p.19 메모', '현금이 지나치게 많다 -> 그것도 꼭 바람직한 상황인가?'],
+    ['제14장 p.20 메모', '그 시차를 이용해서 A은행에서 당좌수표 인출 후 B은행 입금'],
+    ['제14장 p.21 슬라이드', '현금거래 관련 내부통제가 취약할 때 현금검증표 작성']]},
+  {t: 1, g: '14-서술②', why: '지문(경리부장이 미사용어음과 인감을 함께 금고에 보관)이 p.9 슬라이드 통제 문구를 뒤집은 상황이에요. 장기 미인출 어음·수표 메모도 같은 쪽에 있어요.', ev: [
+    ['제14장 p.9 슬라이드', '미사용용지 보관자, 인감도장 관리자를 분리(업무분장 및 승인)'],
+    ['제14장 p.9 메모', '장기간 기발행 미인출 어음/수표 => 부채를 줄이고 자산을 늘릴 수 있다']]},
+  {t: 1, g: '14-서술①', why: '평균이자율로 이자비용을 추정해 차입금 누락을 찾는 설명을 12장과 14장에서 두 번 했어요. 문제가 바로 그 계산이에요.', ev: [
+    ['제14장 p.7 메모', '이자비용이 과대계상 됐거나 차입금이 누락됐을 가능성을 생각해볼 수 있다.'],
+    ['제12장 p.11 메모', '평균이자율을 곱해 기업이 지급했어야할 이자비용을 산출하고 이자비용에 대한 분석적 절차를 수행하게 된다.']]},
+  {t: 1, g: '7-서술⑥', ids: ['TB7-E6-2', 'TB7-E6-3'], why: 'p.27에 "교재 문제 풀어봐야할듯"이라는 메모가 있어요. 요구사항 2(1~8월 통제테스트 증거를 연말까지 쓰는 절차)는 p.28 잔여기간·유의적 변화 설명과 같은 내용이에요.', ev: [
+    ['제07장 p.27 메모', '상황을 주고 하는 문제들 풀어봐야할듯 (교재 문제)'],
+    ['제07장 p.28 메모', '잔여기간을 확보해야하는지'],
+    ['제07장 p.28 메모', '통제 테스트 실시 후 통제가 변했다면 변한 통제에 대해서는 아직 테스트한 바 없으니까 유의적 변화가 있다 -> 추가적 감사증거 입수']]},
+  {t: 1, g: '12-서술①', why: '지문(고가 전자부품, 잠금장치가 있는 창고)이 p.6 물리적 통제·업무분장 설명과 같은 상황이에요. 7장 서술④도 거의 같은 사례라 한 번에 외워져요.', ev: [
+    ['제12장 p.6 메모', '구매요청, 구매, 검수기능 전부 주체가 다르다.'],
+    ['제12장 p.6 메모', '정말 고가의 자산은 2인 이상 입회하여 들어간다.'],
+    ['제07장 p.15 메모', '이 세가지는 무조건 업무분장 되어 있어야 한다.']]},
+  {t: 1, g: '7-서술④', why: '12장 서술①과 같은 원재료 구매·검수·보관 사례예요. 같이 외우세요.', ev: [
+    ['제07장 p.16 메모', '일련번호를 부여하고 삭제하지 않는다. 수정하지 않는다. -> 오류를 추적할 수 있으니까 문서로 전부 남겨놓는다.']]},
+  {t: 1, g: '9-서술③', why: '매출채권 회수액을 빼돌리고 숨기는 방법과, 영업·회수·기록을 나누는 업무분장을 p.16에서 설명했어요.', ev: [
+    ['제09장 p.16 메모', '어떻게 은폐할까 매출채권은 계속 들어오고 발생하고 돈에는 꼬리표는 없는데'],
+    ['제09장 p.16 메모', '원인 행위(영업부서) - 회수(자금부서) - 기록(회계부서) 이 각각 다른 주체라면 기록하는 곳이 책임이 막중하다.']]},
+  {t: 1, g: '9-서술⑧', why: '회계추정치는 따로 강의 한 번을 했고 과제(KAM)로도 이어졌어요. 독립적 기대치와 전문가 활용 메모가 감사절차 답안과 겹쳐요.', ev: [
+    ['강의_회계추정치 p.11 메모', '가정치에 대한 독립적기대치를 설정해보고(분석적검토)'],
+    ['강의_회계추정치 p.11 메모', '전문가활용']]},
+  {t: 2, g: '14-서술④', ids: ['TB14-E4-4', 'TB14-E4-5'], why: '공정가치 수준 3 평가와 전문가 조언은 회계추정치 강의와 이어져요.', ev: [
+    ['강의_회계추정치 p.11 메모', '전문가활용'],
+    ['제13장 p.13 메모', '추정치감사기준서를 조금 볼 건데요.']]},
+  {t: 2, g: '6-서술⑥', why: '통제테스트와 실증절차 중 무엇에 중점을 둘지 고르는 문제예요. 실증절차만 하는 경우와 고유·통제위험 분리평가(핵심개정사항) 메모가 있어요.', ev: [
+    ['제06장 p.27 메모', '실증절차만 하는 경우 -> 통제에 의존하지 않기로 한 경우'],
+    ['제06장 p.19 메모', '핵심개정사항']]},
+  {t: 2, g: '12-서술③', why: '매입채무는 누락(완전성)이 핵심이고, 기말 뒤 실제 지급내역을 보는 후속 지급 테스트를 9장과 12장에서 설명했어요.', ev: [
+    ['제09장 p.32 메모', '실제 통장지급내역을 봐야겠죠'],
+    ['제12장 p.13 메모', '후속적 지급처럼 후속적 입고를 보는 거임']]},
+  {t: 2, g: '14-서술③', why: '후속기간 지급으로 부외부채를 찾는 절차예요. 위 12장 서술③과 같은 논리예요.', ev: [
+    ['제09장 p.27 메모', '매입채무를 포함한 부외부채']]},
+  {t: 2, g: '12-사례', why: '유형자산 실증절차예요. 등기부등본으로 담보를 확인하는 설명과 취득·처분 테스트 메모가 있어요.', ev: [
+    ['제12장 p.15 메모', '등기부등본에 저당권이 있다면 권리주체와 권리 금액이 나오는데'],
+    ['제12장 p.16 메모', '취득처분 테스트만 별도로 구분해서 유형자산 파트에서 설명하고 있다.']]},
+  {t: 2, g: '15-서술④', why: '15장은 메모가 거의 없어서 슬라이드 분량으로 골랐어요. 계속기업이 p.14~22로 가장 길고, 1~4단계 절차가 이 문제 요구사항과 같은 순서예요.', ev: [
+    ['제15장 p.17 메모', '시장이 매우 불리하게 돌아가고 있다.']]},
+  {t: 2, g: '15-서술⑧', ids: ['TB15-E8-5'], why: '유의적 의문은 있지만 중요한 불확실성은 없을 때의 보고예요. p.21 슬라이드의 "핵심감사사항 단락에 기술(Close call)"과 같은 내용이에요.', ev: [
+    ['제15장 p.21 메모', '거의 근접했다고 기술']]},
+  {t: 2, g: '15-서술⑤', why: '후속사건이 p.23~31로 두 번째로 길어요(메모 없음, 슬라이드 분량 기준).', ev: []},
+  {t: 2, g: '16-서술①', why: '16장은 메모가 없어서 슬라이드 분량으로 골랐어요. 감사의견 변형(p.8~15)이 대부분이에요.', ev: []},
+  {t: 2, g: '16-서술⑦', why: '강조사항·기타사항은 15장 p.12~13 슬라이드에서 다뤘어요(메모 없음).', ev: []},
+];
+const pickIds = p => p.ids || QS.filter(q => q.tg === p.g).map(q => q.id);
+const X_IDS = QS.filter(q => q.k === 'ox' && q.a === false).map(q => q.id);
+const adminOk = () => sessionStorage.getItem('audit-admin') === '1';
+async function adminTry(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('') === ADMIN_HASH;
+}
+let adminTab = 'essay', xCh = 0;
+function adminView() {
+  const head = `<header class="topbar"><button class="iconbtn" data-go="home" aria-label="뒤로">←</button><h1>관리자용</h1></header>`;
+  if (!adminOk()) return `${head}
+  <div class="stack" style="margin-top:24px">
+    <section class="card stack"><div class="eyebrow">비밀번호</div>
+      <input id="apw" type="password" inputmode="numeric" autocomplete="off" class="field" style="width:100%;border:1px solid var(--rule);border-radius:10px;padding:12px;background:var(--surface);font-size:18px" placeholder="비밀번호를 입력하세요">
+      <button class="btn pri" data-act="alogin">들어가기</button>
+      <div class="small muted" id="amsg"></div></section>
+  </div>`;
+  const tabs = `<div class="filt">${[['essay', '예상 서술형'], ['x', 'O/X X 모음']].map(([k, v]) => `<button class="${adminTab === k ? 'on' : ''}" data-atab="${k}">${v}</button>`).join('')}</div>`;
+  return `${head}<div class="stack" style="margin-top:8px">${tabs}${adminTab === 'x' ? adminX() : adminEssay()}</div>`;
+}
+function adminEssay() {
+  const all = PICKS.flatMap(pickIds), t1 = PICKS.filter(p => p.t === 1).flatMap(pickIds);
+  const card = (p, i) => { const g = GM[p.g], qs = pickIds(p).map(id => QM[id]); return `
+    <section class="card stack">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="eyebrow">${esc(g.name)}${p.ids ? ` · 요구사항 ${qs.length}개만` : ''}</span><span class="badge ${p.t === 1 ? '' : 'w'}">${p.t === 1 ? '가능성 높음' : '다음 후보'}</span></div>
+      <h3 style="margin:0">${esc(g.title)}</h3>
+      <div class="small"><b>고른 이유(Claude):</b> ${esc(p.why)}</div>
+      ${p.ev.map(e => `<div class="ans small"><span class="src" style="margin:0">${esc(e[0])}</span><br>${esc(e[1])}</div>`).join('')}
+      <details><summary class="small">지문 · 요구사항 · 해답편 답안 보기</summary>
+        ${CTX[p.g] ? `<div class="box" style="margin-top:8px"><div class="eyebrow">지문</div><div class="ctxb" style="padding:4px 0 0">${CTX[p.g]}</div></div>` : ''}
+        <div class="list" style="margin-top:8px">${qs.map(q => `<div class="item">
+          <div class="qmeta"><span class="mono">${esc(q.tb)}</span></div><div class="qtext" style="font-size:16px">${q.q}</div>
+          <div class="cover" data-rv style="min-height:48px;margin-top:8px">답 보기</div>
+          <div class="ans" hidden><div class="model">${modelHtml(q.model)}</div></div>${srcLine(q)}</div>`).join('')}</div>
+      </details>
+      <button class="btn" data-pick="${i}">이 지문 외우기</button>
+    </section>`; };
+  return `
+    <div class="fb" style="background:var(--flag-soft);border-color:var(--flag)"><b>어떤 문제를 고를지와 고른 이유는 Claude 판단이에요.</b><div class="small">회색 출처가 붙은 문장은 교안 PDF에 적은 수업 메모(또는 슬라이드 문구)를 그대로 옮긴 거예요. 문제·답안은 해답편 원문이에요. 메모가 많은 6·7·9·12·13·14장은 메모를 근거로, 메모가 거의 없는 15·16장은 슬라이드 분량으로 골라서 근거가 약해요.</div></div>
+    <div class="row"><button class="btn pri" style="flex:1" data-act="pickT1">가능성 높음만 외우기 (${t1.length})</button><button class="btn" style="flex:1" data-act="pickAll">전체 외우기 (${all.length})</button></div>
+    <h2 style="margin-top:12px">가능성 높음</h2>${PICKS.map((p, i) => p.t === 1 ? card(p, i) : '').join('')}
+    <h2 style="margin-top:20px">다음 후보</h2>${PICKS.map((p, i) => p.t === 2 ? card(p, i) : '').join('')}`;
+}
+function adminX() {
+  const list = X_IDS.map(id => QM[id]).filter(q => !xCh || q.ch === xCh);
+  const chs = [...new Set(X_IDS.map(id => QM[id].ch))];
+  return `
+    <div class="small muted">답이 ×인 O/X ${X_IDS.length}문항이에요. 틀린 이유는 해답편 해설 원문이에요. 문장을 읽고 이유를 먼저 떠올린 다음 눌러서 확인하세요.</div>
+    <div class="filt">${[0, ...chs].map(c => `<button class="${xCh === c ? 'on' : ''}" data-xch="${c}">${c ? c + '장' : '전체'}</button>`).join('')}</div>
+    <div class="row"><button class="btn" data-act="xHide">${hideAns ? '이유 모두 보이기' : '이유 가리기'}</button><button class="btn pri" data-act="xQuiz">× 문제만 O/X로 풀기</button></div>
+    <section class="card"><div class="list">${list.map(q => `
+      <div class="item">
+        <div class="qmeta"><span class="mono">${esc(q.tb)}</span></div>
+        <div class="qtext" style="font-size:16px">${esc(q.q)}</div>
+        ${hideAns ? `<div class="cover" data-rv style="min-height:48px;margin-top:8px">틀린 이유 보기</div>` : ''}
+        <div class="ans x" ${hideAns ? 'hidden' : ''}><span class="mark x">×</span>${esc(q.ex)}</div>
+        ${srcLine(q)}
+      </div>`).join('')}</div></section>`;
+}
+function bindAdmin() {
+  const A = (k, f) => { const b = document.querySelector(`[data-act="${k}"]`); if (b) b.onclick = f; };
+  const pw = $('#apw');
+  if (pw) {
+    const tryIt = async () => { if (await adminTry(pw.value)) { sessionStorage.setItem('audit-admin', '1'); render(); } else { $('#amsg').textContent = '비밀번호가 달라요'; pw.value = ''; pw.focus(); } };
+    A('alogin', tryIt); pw.onkeydown = e => { if (e.key === 'Enter') tryIt(); }; pw.focus();
+    return;
+  }
+  document.querySelectorAll('[data-atab]').forEach(b => b.onclick = () => { adminTab = b.dataset.atab; render(); });
+  document.querySelectorAll('[data-xch]').forEach(b => b.onclick = () => { xCh = +b.dataset.xch; render(); });
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { const p = PICKS[+b.dataset.pick]; start('essay', pickIds(p), '예상 서술형 · ' + GM[p.g].name); });
+  A('pickT1', () => start('essay', PICKS.filter(p => p.t === 1).flatMap(pickIds), '예상 서술형 · 가능성 높음'));
+  A('pickAll', () => start('essay', PICKS.flatMap(pickIds), '예상 서술형 · 전체'));
+  A('xHide', () => { hideAns = !hideAns; render(); });
+  A('xQuiz', () => start('ox', shuffle(X_IDS.filter(id => !xCh || QM[id].ch === xCh)), 'O/X × 모음'));
 }
 
 /* ---------- 결과 ---------- */
