@@ -506,7 +506,7 @@ async function adminTry(pw) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('') === ADMIN_HASH;
 }
-let adminTab = 'essay', xCh = 0;
+let adminTab = 'prof', xCh = 0;
 function adminView() {
   const head = `<header class="topbar"><button class="iconbtn" data-go="home" aria-label="뒤로">←</button><h1>관리자용</h1></header>`;
   if (!adminOk()) return `${head}
@@ -516,8 +516,8 @@ function adminView() {
       <button class="btn pri" data-act="alogin">들어가기</button>
       <div class="small muted" id="amsg"></div></section>
   </div>`;
-  const tabs = `<div class="filt">${[['essay', '예상 서술형'], ['lec', '교안 기준'], ['x', 'O/X X 모음']].map(([k, v]) => `<button class="${adminTab === k ? 'on' : ''}" data-atab="${k}">${v}</button>`).join('')}</div>`;
-  return `${head}<div class="stack" style="margin-top:8px">${tabs}${adminTab === 'x' ? adminX() : adminTab === 'lec' ? adminLec() : adminEssay()}</div>`;
+  const tabs = `<div class="filt">${[['prof', '교수님 코멘트'], ['essay', '예상 서술형'], ['lec', '교안 기준'], ['x', 'O/X X 모음']].map(([k, v]) => `<button class="${adminTab === k ? 'on' : ''}" data-atab="${k}">${v}</button>`).join('')}</div>`;
+  return `${head}<div class="stack" style="margin-top:8px">${tabs}${adminTab === 'x' ? adminX() : adminTab === 'lec' ? adminLec() : adminTab === 'prof' ? adminProf() : adminEssay()}</div>`;
 }
 function adminEssay() {
   const all = PICKS.flatMap(pickIds), t1 = PICKS.filter(p => p.t === 1).flatMap(pickIds);
@@ -595,6 +595,114 @@ function adminLec() {
     ${body}
     ${out.length ? `<details class="card"><summary class="small">교안에 안 나와서 뺀 ${lecK === 'ox' ? 'O/X' : '서술형'} ${out.length}문항</summary><div class="stack" style="margin-top:8px">${out.map(q => `<div class="small"><span class="mono">${esc(q.tb)}</span> ${esc(q.q.replace(/<[^>]+>/g, '').slice(0, 90))}…</div>`).join('')}</div></details>` : ''}`;
 }
+/* 교수님 코멘트 기준 (2026-12-10): 섹션·문항 고르기는 Claude 판단, ev는 교안 원문(공백만 정리) */
+const PROF_SAY = ['중간고사 이후에 했던 단계적 이해부터 순차적인 감사절차 위주로', '내용이 물려 있어서 조금 겹칠 수도 있다 (한정의견 같은 것)', '윤리규정이나 중간고사의 독립적인 내용은 묻지 않음', '어떤 상황에서 통제가 미미할 때 어떻게 개선할 수 있을지', '분석적 절차: 말로 당연히 알아야 하고, 실제 자료를 보고 수행해서 시사점 도출 (매출채권, 매입채무, 이자비용)'];
+const PROF = [
+  {h: '분석적 절차: 매출채권 · 매입채무 · 이자비용', say: 4,
+    tip: '말로: 무엇과 무엇을 비교하는지(전기·기대치), 차이가 나면 어떤 왜곡표시를 의심하는지. 자료로: 회전율·회수(회전)기일·기대 이자비용을 직접 계산하고, 장부와 차이 → 원인 후보 → 추가 절차 순서로 쓰기.',
+    ev: [['제09장 p.22 슬라이드', '매출액 대비 매출채권 구성비를 전기와 비교'],
+      ['제09장 p.22 슬라이드', '매출채권회전율, 매출채권회수기간을 전기와 비교'],
+      ['제09장 p.22 슬라이드', '매출채권의 연령분석 및 대응하는 대손충당금을 분석하고 전기와 비교'],
+      ['제09장 p.23 슬라이드 [분석적 절차 결과 해석 예시]', '매출채권 잔액 증가, 매출채권 잔액 대비 대손충당금 비율은 전기와 비슷 −신용 매출 기준 완화로 신용등급 낮은 고객 다수 발생 −연중 대손 금액 감소 −기말 장기 미회수 채권금액 증가 −기중 신규 점포 개장하여 신용매출 증가'],
+      ['제09장 p.23 슬라이드 [분석적 절차 결과 해석 예시]', '매출채권 회전율 감소 −가공 매출 가능성 −재고자산 유용 −신용정책 강화 −매출채권 래핑 가능성 −장기 미회수 채권금액 증가 −매출할인 정책 철회 −매출채권 추심 업무 강화 −매출액 기간귀속 부적절'],
+      ['제12장 p.11 슬라이드', '매입채무명세서를 전기와 비교 → 예측하지 못한 변동이 있는지 조사'],
+      ['제12장 p.11 슬라이드', '매입채무회전율 및 매입채무회전기일 계산 → 기업의 지급기간과 비교확인'],
+      ['제12장 p.11 슬라이드', '지급어음, 기업구매카드, 구매자금대출의 평균잔액에 평균이자율을 곱해 이자비용 적절성 테스트'],
+      ['제12장 p.11 수업 메모', '매입채무는 매출원가내지 매입액이랑 대응해서 보기 매입액 중에 일부 회사의 재고자산으로 잡혀있으면 매출원가가 안 되니까 매출원가가 적더라도 매입채무가 커질 수 있으니까 매입채무 회전율 회전기일을 계산하게 된다.'],
+      ['제12장 p.11 수업 메모', '월별 매입의 변동과 거래처의 변동, 지급조건의 변동을 함께 보고 회전율이나 회전기일의 변화가 타당한지 분석을 하는 것이다.'],
+      ['제12장 p.11 수업 메모', '지급어음에 이자가 붙는다. 지급어음 뭐든 매입채무를 갚은 거지만 이자가 붙는 차입금의 형태니까 평균이자율을 곱해 기업이 지급했어야할 이자비용을 산출하고 이자비용에 대한 분석적 절차를 수행하게 된다. 특히, 차입금 계정과 연결되어 분석을 수행하게 됨.'],
+      ['제14장 p.7 슬라이드', '이자비용의 Overall Test −차입금 월별 평균 잔액을 기초로 이자 비용을 추정 −이자수익에 대해서도 적용 가능'],
+      ['제14장 p.7 슬라이드', '경우1. 기대 이자비용 < 장부 상 이자비용 −차입금 누락 가능성'],
+      ['제14장 p.7 슬라이드', '경우2. 기대 이자비용 > 장부 상 이자비용 −이자비용, 미지급이자 누락 가능성'],
+      ['제14장 p.7 수업 메모', '이자비용이 과대계상 됐거나 차입금이 누락됐을 가능성을 생각해볼 수 있다.']],
+    gs: [['9-서술⑥', ['TB9-E6-1'], '매출채권회전율을 자료로 계산하고 실증절차에서 관심 둘 사항까지 쓰는 문제. 교수님이 말한 형식과 가장 가까워요.'],
+      ['14-서술①', 0, '차입금 증감 자료로 기대 이자비용을 계산해 장부 14.4억과 비교하는 문제. 14장 p.7 Overall Test 그대로예요.'],
+      ['12-서술⑤', 0, '감가상각비 분석적 절차에서 차이가 난 뒤 추가 절차를 묻는 문제. 계정은 다르지만 "차이 → 원인 확인" 흐름이 같아요.'],
+      ['12-서술⑥', 0, '분석적 절차를 잘못 수행한 점을 지적하는 문제. 기대치 설정을 어떻게 해야 하는지 연습돼요.']],
+    ox: ['TB14-TF02', 'TB9-TF01', 'TB13-TF04', 'TB6-TF07'],
+    gap: '매입채무회전율을 직접 계산하는 문제는 교재 문항에 없어요. 12장 p.11 슬라이드·메모의 방법(매출원가·매입액과 대응, 지급기간과 비교, 거래처·지급조건 변동 확인)을 매출채권회전율 문제에 그대로 대입해 연습하세요.'},
+  {h: '통제 미비 → 개선안', say: 3,
+    tip: '답안 틀: ① 취약점(누가 무엇을 겸하는지 / 어떤 통제가 없는지) → ② 생길 수 있는 왜곡표시·부정 → ③ 개선안(업무분장, 승인, 일련번호, 독립적 대사 등). 7·12·14장 문제가 모두 이 틀이에요.',
+    ev: [['제07장 p.15 슬라이드', '자산보관기능≠ 기록기능'],
+      ['제07장 p.15 슬라이드', '거래승인기능≠ 자산보관기능'],
+      ['제07장 p.16 슬라이드', '사전에일련번호부여'],
+      ['제07장 p.19 수업 메모', '이런 관리업무를 개선할 방향?'],
+      ['제07장 p.29 슬라이드', '유의적내부통제의미비점 지배기구가주의를기울일만큼충분히중요하다고판단되는내부통제의미비점또는미비점들의결합'],
+      ['제07장 p.35 슬라이드', '전기미비점이개선되지않았을경우 경영진에게질의, 현상황자체가유의적미비점일수있음']],
+    gs: [['7-서술③', 0, '취약점 → 왜곡표시 유형 → 개선책을 한 지문에서 다 묻는 문제. 답안 틀 연습용으로 가장 좋아요.'],
+      ['7-서술⑤', 0, '미술관 입장료: 취약점·권고안 양식. 현금 수입 통제의 기본형이에요.'],
+      ['7-사례', 0, '입장료 징수원 사례. 취약점·개선 권고에 계산 문제까지 붙어 있어요.'],
+      ['7-서술④', 0, '원재료 구매·검수·보관·출고 취약점과 개선안. 12장 서술①과 같은 지문이에요.'],
+      ['12-서술①', 0, '7장 서술④와 같은 상황을 답안양식(취약점/개선안)으로 묻는 문제.'],
+      ['7-서술⑥', 0, '통제 미비점에서 생길 수 있는 왜곡표시, 전기 유의적 미비점 미시정 상황.'],
+      ['9-사례', ['TB9-C1-1'], '매출 업무기술서에서 업무분장 관점의 취약점 찾기.'],
+      ['9-서술③', ['TB9-E3-1'], '재무책임자 부정이 어떤 통제 취약점에서 생겼는지.'],
+      ['14-서술②', 0, '어음 업무의 직무분리·발행 관리 개선 절차.'],
+      ['14-서술⑤', 0, '은행거래 내부통제 취약점 개선안.'],
+      ['14-서술⑥', 0, '출납담당자 횡령 수법과 통제절차 미비점.']],
+    ox: []},
+  {h: '단계별 감사절차: 통제테스트 → 실증절차', say: 0,
+    tip: '위험평가 → 통제테스트(운영효과성) → 실증절차(분석적 절차, 거래유형·계정잔액 세부테스트) 순서와, 각 절차가 어디에 속하는지 구분하는 연습.',
+    ev: [['제09장 p.3 슬라이드', '실증적인 분석적절차 실시, 계정잔액의 전반적인 합리성과 비경상적인 항목 확인'],
+      ['제09장 p.20 슬라이드', '실증절차의 유형 −실증적 분석적 절차 −거래유형의 세부테스트 −계정잔액 세부테스트 −표시와 공시의 세부테스트'],
+      ['제09장 p.20 슬라이드', '중간감사에서 수행하는 통제테스트: 내부통제 운영효과성 평가에 주안점'],
+      ['제09장 p.21 슬라이드', '실증적인 분석적절차보다는 세부테스트에 더 의존']],
+    gs: [['9-서술④', 0, '각 절차의 증거입수방법과 통제테스트·거래유형 세부테스트·분석적절차·계정잔액 세부테스트 구분.'],
+      ['12-서술③', 0, '구매 감사절차별 증거입수방법.'],
+      ['9-사례', ['TB9-C1-2'], '발생사실 확인에 어떤 통제활동을 테스트할지.']],
+    ox: ['TB6-TF11', 'TB6-TF10']},
+  {h: '감사의견 (겹칠 수 있는 부분)', say: 1,
+    tip: '왜곡표시인지 범위제한인지 → 중요한지 → 전반적인지로 적정·한정·부적정·의견거절을 고르고, 근거를 한 문장으로.',
+    ev: [['제16장 p.12 슬라이드', '경영진의요구에의한부당한감사범위 제한: 일반적으로“의견거절”'],
+      ['제16장 p.13 슬라이드', '한정의견: ~를제외하고는'],
+      ['제16장 p.13 슬라이드', '부적정의견: ~에따라작성되지않았습니다.'],
+      ['제16장 p.13 슬라이드', '의견거절: 별첨된재무제표에대한의견을표명하지않음']],
+    gs: [['16-서술①', 0, '상황별 감사의견 기재.'],
+      ['16-서술②', 0, '상황별 감사보고서 종류.'],
+      ['16-서술⑦', 0, '중요성 기준 10억·30억으로 의견 종류와 근거, 강조사항 여부.'],
+      ['16-사례', 0, '사례에서 감사의견 판단과 근거.'],
+      ['15-서술⑦', ['TB15-E7-2'], '후속사건 미반영 시 감사의견과 근거.'],
+      ['15-서술②', ['TB15-E2-2'], '계속기업 불확실성 미공시 시 의견.']],
+    ox: ['TB16-TF02', 'TB16-TF03', 'TB15-TF10']}
+];
+const PROF_SKIP = [['6-서술①', '감사인 선임 법규'], ['6-사례', '감사계약 체결 시 고려요인·독립성'], ['6장 진위 (1)~(5)', '감사인 선임·교체·계약']];
+const profIds = s => s.gs.flatMap(([g, ids]) => ids || QS.filter(q => q.tg === g).map(q => q.id));
+function adminProf() {
+  const allE = PROF.flatMap(profIds), allO = PROF.flatMap(s => s.ox);
+  const grp = ([g, ids, why]) => { const G = GM[g], qs = (ids || QS.filter(q => q.tg === g).map(q => q.id)).map(id => QM[id]); return `
+    <div class="item">
+      <div class="qmeta"><span class="mono">${esc(G.name)}</span>${ids ? `<span class="small muted">요구사항 ${qs.length}개만</span>` : ''}</div>
+      <div class="small"><b>${esc(G.title)}</b> · ${esc(why)}</div>
+      <details><summary class="small">지문 · 요구사항 · 해답편 답안</summary>
+        ${CTX[g] ? `<div class="box" style="margin-top:8px"><div class="eyebrow">지문</div><div class="ctxb" style="padding:4px 0 0">${CTX[g]}</div></div>` : ''}
+        ${qs.map(q => `<div style="margin-top:10px"><div class="qmeta"><span class="mono">${esc(q.tb)}</span></div><div class="qtext" style="font-size:16px">${q.q}</div>
+          <div class="cover" data-rv style="min-height:48px;margin-top:8px">답 보기</div>
+          <div class="ans" hidden><div class="model">${modelHtml(q.model)}</div></div>${srcLine(q)}</div>`).join('')}
+      </details></div>`; };
+  const oxRow = id => { const q = QM[id]; return `<div class="item"><div class="qmeta"><span class="mono">${esc(q.tb)}</span></div><div class="qtext" style="font-size:16px">${esc(q.q)}</div>
+    <div class="cover" data-rv style="min-height:48px;margin-top:8px">정답 보기</div>
+    <div class="ans ${q.a ? '' : 'x'}" hidden>${oxMark(q)}${esc(q.ex || '')}</div>${srcLine(q)}</div>`; };
+  const sec = (s, i) => `
+    <section class="card stack">
+      <div class="eyebrow">${i + 1} · 교수님: “${esc(PROF_SAY[s.say])}”</div>
+      <h3 style="margin:0">${esc(s.h)}</h3>
+      <div class="small"><b>공부 방법(Claude):</b> ${esc(s.tip)}</div>
+      <details><summary class="small">교안 근거 ${s.ev.length}개 (슬라이드·수업 메모 원문)</summary>
+        ${s.ev.map(e => `<div class="ans small"><span class="src" style="margin:0">${esc(e[0])}</span><br>${esc(e[1])}</div>`).join('')}</details>
+      ${s.gap ? `<div class="fb small" style="background:var(--flag-soft);border-color:var(--flag)">${esc(s.gap)}</div>` : ''}
+      <div class="eyebrow">서술형 ${profIds(s).length}문항</div>
+      <div class="list">${s.gs.map(grp).join('')}</div>
+      ${s.ox.length ? `<div class="eyebrow">관련 O/X ${s.ox.length}문항</div><div class="list">${s.ox.map(oxRow).join('')}</div>` : ''}
+      <div class="row"><button class="btn pri" style="flex:1" data-prof="${i}">서술형 외우기</button>${s.ox.length ? `<button class="btn" style="flex:1" data-profox="${i}">O/X 풀기</button>` : ''}</div>
+    </section>`;
+  return `
+    <div class="fb"><b>교수님 시험 코멘트 (사용자가 전한 내용)</b><ul class="small" style="margin:6px 0 0;padding-left:18px">${PROF_SAY.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+    <div class="fb small" style="background:var(--flag-soft);border-color:var(--flag)"><b>섹션 나누기, 문항 고르기, 공부 방법은 Claude 판단이에요.</b> 교안 근거는 PDF 원문(공백만 정리), 문제·답안은 해답편 원문이에요.</div>
+    <div class="row"><button class="btn pri" style="flex:1" data-act="profAllE">서술형 전체 외우기 (${allE.length})</button><button class="btn" style="flex:1" data-act="profAllO">O/X 전체 (${allO.length})</button></div>
+    ${PROF.map(sec).join('')}
+    <section class="card stack"><div class="eyebrow">뒤로 미뤄도 되는 것</div><div class="small">교수님이 윤리규정·중간고사 독립 내용은 안 묻는다고 하셔서 우선순위를 낮춘 문항이에요 (Claude 판단).</div>
+      <div class="list">${PROF_SKIP.map(([g, t]) => `<div class="item small"><span class="mono">${esc(GM[g] ? GM[g].name : g)}</span> · ${esc(t)}</div>`).join('')}</div></section>`;
+}
 function bindAdmin() {
   const A = (k, f) => { const b = document.querySelector(`[data-act="${k}"]`); if (b) b.onclick = f; };
   const pw = $('#apw');
@@ -614,6 +722,10 @@ function bindAdmin() {
   const lecIds = k => QS.filter(q => q.k === k && LEC[q.id] && (!lecCh || q.ch === lecCh)).map(q => q.id);
   A('lecOx', () => start('ox', shuffle(lecIds('ox')), '교안 기준 O/X' + (lecCh ? ' · ' + lecCh + '장' : '')));
   A('lecEs', () => start('essay', lecIds('essay'), '교안 기준 서술형' + (lecCh ? ' · ' + lecCh + '장' : '')));
+  document.querySelectorAll('[data-prof]').forEach(b => b.onclick = () => { const x = PROF[+b.dataset.prof]; start('essay', profIds(x), '교수님 코멘트 · ' + x.h); });
+  document.querySelectorAll('[data-profox]').forEach(b => b.onclick = () => { const x = PROF[+b.dataset.profox]; start('ox', shuffle([...x.ox]), '교수님 코멘트 O/X · ' + x.h); });
+  A('profAllE', () => start('essay', PROF.flatMap(profIds), '교수님 코멘트 · 서술형 전체'));
+  A('profAllO', () => start('ox', shuffle(PROF.flatMap(s => s.ox)), '교수님 코멘트 · O/X 전체'));
   A('xQuiz', () => start('ox', shuffle(X_IDS.filter(id => !xCh || QM[id].ch === xCh)), 'O/X × 모음'));
 }
 
