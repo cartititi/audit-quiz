@@ -85,7 +85,7 @@ table.tl td{border:none;text-align:center;padding:2px 4px;white-space:nowrap}
 .actionbar{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--paper) 92%,transparent);backdrop-filter:blur(6px);border-top:1px solid var(--rule);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:10}
 .actionbar .in{max-width:680px;margin:0 auto;display:flex;gap:8px}
 .actionbar .btn{flex:1}
-.star{border:none;background:none;font-size:22px;color:var(--muted);padding:4px 6px}
+.star{border:none;background:none;font-size:24px;line-height:1;color:var(--muted);min-width:44px;min-height:44px;padding:0;flex:none;cursor:pointer}
 .star.on{color:var(--flag)}
 .modes{display:flex;gap:6px;flex-wrap:wrap}
 .modes button{border:1px solid var(--rule);background:var(--surface);border-radius:8px;padding:6px 10px;font-size:13.5px}
@@ -244,7 +244,7 @@ function calcView() {
 function homeView() {
   const ox = ids('ox'), es = ids('essay'), so = stats(ox), se = stats(es);
   const oxLeft = ox.filter(id => !(S.lv[id] >= 2)).length, esLeft = es.filter(id => !(S.lv[id] >= 2)).length;
-  const wr = S.wrong.filter(id => QM[id] && inCh(QM[id])).length, bm = S.bm.filter(id => QM[id] && inCh(QM[id])).length;
+  const wr = S.wrong.filter(id => QM[id] && inCh(QM[id])).length, bm = S.bm.filter(id => QM[id]).length;
   const ses = S.ses;
   return `
   <header class="topbar"><h1>회계감사 기말</h1><button class="iconbtn" data-act="theme" aria-label="화면 테마">${S.theme === 'dark' ? '☾' : S.theme === 'light' ? '☀' : '◐'}</button></header>
@@ -299,7 +299,7 @@ function listView() {
       ${k === 'ox' && CTX[g.g] ? `<div class="small muted" style="margin-bottom:6px">${CTX[g.g].replace(/<[^>]+>/g, '')}</div>` : ''}
       <div class="list">${g.qs.map(q => `
         <div class="item">
-          <div class="qmeta"><span class="mono">${esc(q.tb)}</span>${S.lv[q.id] >= 2 ? '<span class="badge">완료</span>' : S.lv[q.id] === 0 ? '<span class="badge w">다시</span>' : ''}</div>
+          <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="qmeta"><span class="mono">${esc(q.tb)}</span>${S.lv[q.id] >= 2 ? '<span class="badge">완료</span>' : S.lv[q.id] === 0 ? '<span class="badge w">다시</span>' : ''}</div>${starBtn(q.id)}</div>
           <div class="qtext" style="font-size:16px">${q.q}</div>
           ${hideAns ? `<div class="cover" data-rv style="min-height:48px;margin-top:8px">답 보기</div>` : ''}
           <div class="ans ${k === 'ox' && !q.a ? 'x' : ''}" ${hideAns ? 'hidden' : ''}>${k === 'ox' ? `${oxMark(q)}${esc(q.ex)}` : `<div class="model">${modelHtml(q.model)}</div>`}</div>
@@ -839,6 +839,7 @@ function resultView() {
 }
 
 function bind() {
+  bindStars();
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.p || null));
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => back());
   document.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { S.ch = +b.dataset.ch; save(); render(); });
@@ -856,7 +857,7 @@ function bind() {
   A('esLeft', () => start('essay', ids('essay').filter(id => !(S.lv[id] >= 2)), '서술형 · 못 외운 것'));
   A('esAll', () => start('essay', ids('essay'), '서술형 · 전체'));
   A('wrong', () => start('mix', S.wrong.filter(id => QM[id] && inCh(QM[id])), '오답노트'));
-  A('bm', () => start('mix', S.bm.filter(id => QM[id] && inCh(QM[id])), '북마크'));
+  A('bm', () => start('mix', S.bm.filter(id => QM[id]), '북마크'));
   A('hide', () => { hideAns = !hideAns; render(); });
   A('print', () => { hideAns = false; render(); document.querySelectorAll('details.ctx').forEach(d => d.open = true); setTimeout(() => window.print(), 50); });
   A('reset', () => { if (confirm('진행 기록을 모두 지울까요?')) { S.lv = {}; S.wrong = []; S.bm = []; S.drafts = {}; S.ses = null; save(); toast('지웠어요'); go('home'); } });
@@ -921,7 +922,16 @@ function qTop() {
 const starBtn = id => `<button class="star ${S.bm.includes(id) ? 'on' : ''}" data-star="${id}" aria-label="북마크">${S.bm.includes(id) ? '★' : '☆'}</button>`;
 function bindTop() {
   $('#qx').onclick = () => { save(); back(); };
-  document.querySelectorAll('[data-star]').forEach(b => b.onclick = () => { const id = b.dataset.star; if (S.bm.includes(id)) S.bm = S.bm.filter(x => x !== id); else S.bm.push(id); save(); b.classList.toggle('on'); b.textContent = S.bm.includes(id) ? '★' : '☆'; });
+  bindStars();
+}
+function bindStars() {
+  document.querySelectorAll('[data-star]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.star, on = !S.bm.includes(id);
+    S.bm = on ? [...S.bm, id] : S.bm.filter(x => x !== id); save();
+    document.querySelectorAll(`[data-star="${id}"]`).forEach(x => { x.classList.toggle('on', on); x.textContent = on ? '★' : '☆'; });
+    toast(on ? `★ 북마크에 담았어요 (${S.bm.length}개) · 홈 › 북마크` : '북마크에서 뺐어요');
+  });
 }
 
 /* ---------- O/X ---------- */
