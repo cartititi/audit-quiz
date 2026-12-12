@@ -98,6 +98,7 @@ table.tl td{border:none;text-align:center;padding:2px 4px;white-space:nowrap}
 .model .w.hit{background:var(--right-soft);color:var(--right)}
 .model .w.miss{background:var(--wrong-soft);color:var(--wrong)}
 .cover{display:flex;align-items:center;justify-content:center;min-height:120px;border:2px dashed var(--rule);border-radius:10px;color:var(--muted);cursor:pointer;text-align:center;padding:12px}
+input.field{width:100%;min-width:0;min-height:44px;border:1px solid var(--rule);border-radius:10px;padding:8px 12px;background:var(--surface);font-size:16px;color:inherit}
 textarea.field{width:100%;min-height:160px;border:1px solid var(--rule);border-radius:10px;padding:12px;background:var(--surface);line-height:1.7;resize:vertical}
 .list .item{border-top:1px solid var(--rule);padding-top:12px;margin-top:12px}
 .list .item:first-child{border-top:none;margin-top:0;padding-top:0}
@@ -125,7 +126,7 @@ const CHS = [...new Set(QS.map(q => q.ch))].sort((a, b) => a - b);
 const KEY = 'audit-final-quiz-v1';
 let S = {lv: {}, wrong: [], bm: [], drafts: {}, ch: 0, theme: 'system', ses: null, mode: 'cover', last: null};
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) S = Object.assign(S, s); } catch (e) {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} try { queueSync(); } catch (e) {} };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -250,6 +251,7 @@ function homeView() {
   <header class="topbar"><h1>회계감사 기말</h1><button class="iconbtn" data-act="theme" aria-label="화면 테마">${S.theme === 'dark' ? '☾' : S.theme === 'light' ? '☀' : '◐'}</button></header>
   <div class="stack" style="margin-top:8px">
     <p class="small muted" style="margin:0">교재 ${CHS.join('·')}장 연습문제와 해답편을 사진에서 원문 그대로 옮겼어요. 해설·답안도 해답편 문장 그대로예요.</p>
+    ${syncCard()}
     <div class="filt">${[0, ...CHS].map(c => `<button class="${S.ch === c ? 'on' : ''}" data-ch="${c}">${c ? c + '장' : '전체'}</button>`).join('')}</div>
     ${S.ch ? `<div class="small muted">${S.ch}장 ${esc(CHN[S.ch])}</div>` : ''}
     <button class="tile" data-must style="min-height:0;border-color:var(--accent);border-width:2px"><span class="eyebrow">★ 무조건 외울 서술형 8개 (순위순)</span><b>9장 서술⑥ · 14장 서술① · 13장 서술② · 9장 서술⑦ · 7장 서술③ · 12장 서술① · 9장 사례 · 16장 서술⑦</b><span class="small muted">시험 코멘트 + 교안 수업 메모 강조를 겹쳐 고름 · 답은 해답편 원문 · 선정은 Claude</span></button>
@@ -839,6 +841,7 @@ function resultView() {
 }
 
 function bind() {
+  if (view === 'home') bindSync();
   bindStars();
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.p || null));
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => back());
@@ -1054,7 +1057,77 @@ function compare(box, help, model, txt) {
 function skip() { const ses = S.ses; ses.q.splice(ses.i, 1); save(); toast('건너뛰었어요'); advance(); }
 function advance() { renderQuiz($('#app')); window.scrollTo(0, 0); }
 
+/* ---------- 기록 동기화: 별명 + PIN 4자리 (Supabase, 학습 기록만 저장) ---------- */
+const SB_URL = 'https://axgjadmkrmtucaxdtfgl.supabase.co', SB_KEY = 'sb_publishable_EnPiEiI6jA1GLpx4zYX1Hw_XqCN52wX';
+const AKEY = 'audit-final-quiz-acct';
+let ACCT = null; try { ACCT = JSON.parse(localStorage.getItem(AKEY)); } catch (e) {}
+let syncSt = ACCT ? '확인 중' : '', syncTimer = null, syncBusy = false;
+const saveAcct = () => { try { ACCT ? localStorage.setItem(AKEY, JSON.stringify(ACCT)) : localStorage.removeItem(AKEY); } catch (e) {} };
+async function rpc(fn, body) {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method: 'POST', headers: {apikey: SB_KEY, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+}
+const syncData = () => { const {theme, ...d} = S; return d; };
+function setSync(s) { syncSt = s; const e = $('#syncst'); if (e) e.textContent = s; }
+function mergeS(a, b) {
+  const lv = {...(b.lv || {})}; for (const [k, v] of Object.entries(a.lv || {})) if (!(k in lv) || v > lv[k]) lv[k] = v;
+  const drafts = {...(b.drafts || {})}; for (const [k, v] of Object.entries(a.drafts || {})) if (!drafts[k] || String(v).length > String(drafts[k]).length) drafts[k] = v;
+  const uni = (x, y) => [...new Set([...(y || []), ...(x || [])])];
+  return {...b, ...a, lv, drafts, bm: uni(a.bm, b.bm), wrong: uni(a.wrong, b.wrong).filter(id => !(lv[id] >= 2)), ses: a.ses || b.ses, last: a.last || b.last};
+}
+function queueSync() { if (!ACCT) return; ACCT.dirty = true; saveAcct(); setSync('저장 중…'); clearTimeout(syncTimer); syncTimer = setTimeout(pushSync, 1200); }
+async function pushSync() {
+  if (!ACCT || syncBusy) return; syncBusy = true;
+  try {
+    const r = await rpc('sync_save', {p_nick: ACCT.nick, p_pin: ACCT.pin, p_data: syncData()});
+    if (r.status === 'ok' || r.status === 'created') { ACCT.dirty = false; saveAcct(); setSync('저장됨'); }
+    else setSync(r.status === 'badpin' ? 'PIN이 달라 저장 못 함' : '저장 실패: ' + r.status);
+  } catch (e) { setSync('오프라인 · 이 기기에 저장됨'); }
+  syncBusy = false;
+}
+async function pullSync(first) {
+  if (!ACCT) return;
+  try {
+    const r = await rpc('sync_load', {p_nick: ACCT.nick, p_pin: ACCT.pin});
+    if (r.status === 'new') { await pushSync(); return 'new'; }
+    if (r.status !== 'ok') { setSync(r.status === 'badpin' ? 'PIN이 달라요' : r.status === 'locked' ? '잠김 · 10분 뒤 다시' : '불러오기 실패'); return r.status; }
+    const theme = S.theme;
+    S = first || ACCT.dirty ? mergeS(S, r.data) : Object.assign({lv: {}, wrong: [], bm: [], drafts: {}, ch: 0, ses: null, mode: 'cover', last: null}, r.data);
+    S.theme = theme;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    if (first || ACCT.dirty) await pushSync(); else setSync('저장됨');
+    if (view !== 'quiz') render();
+    return 'ok';
+  } catch (e) { setSync('오프라인 · 이 기기에 저장됨'); return 'offline'; }
+}
+async function syncLogin(nick, pin) {
+  nick = nick.trim();
+  if (!nick || nick.length > 20) return toast('별명은 1~20자로 써 주세요');
+  if (!/^[0-9]{4}$/.test(pin)) return toast('PIN은 숫자 4자리예요');
+  ACCT = {nick, pin, dirty: false}; saveAcct(); setSync('확인 중');
+  const st = await pullSync(true);
+  if (st === 'new') toast('새 별명을 만들고 지금 기록을 그대로 올렸어요');
+  else if (st === 'ok') toast('불러왔어요 · 이 기기 기록과 합쳤어요');
+  else { if (st === 'badpin' || st === 'locked') { ACCT = null; saveAcct(); } toast(st === 'badpin' ? '이미 있는 별명인데 PIN이 달라요' : st === 'locked' ? '10번 틀려서 10분 잠겼어요' : '연결이 안 돼요. 이 기기에는 계속 저장돼요'); }
+  render();
+}
+function syncCard() {
+  if (ACCT) return `<div class="row small" style="justify-content:space-between;align-items:center;gap:8px"><span>☁ <b>${esc(ACCT.nick)}</b> · <span id="syncst">${esc(syncSt)}</span></span><button class="btn sub small" data-act="logout" style="min-height:36px">로그아웃</button></div>`;
+  return `<section class="card stack" style="gap:8px"><div class="eyebrow">기록 동기화 · 다른 기기에서도 이어서</div>
+    <div class="row" style="gap:8px;flex-wrap:nowrap"><input class="field" id="snick" placeholder="별명" maxlength="20" autocomplete="username" style="flex:2"><input class="field" id="spin" placeholder="PIN 4자리" inputmode="numeric" pattern="[0-9]*" maxlength="4" type="password" autocomplete="current-password" style="flex:1"></div>
+    <button class="btn pri" data-act="login">시작하기 / 불러오기</button>
+    <div class="small muted">처음 쓰는 별명이면 새로 만들어지고 <b>지금 이 기기 기록이 그대로 올라가요.</b> 다른 기기에서 같은 별명·PIN을 넣으면 이어서 풀 수 있어요. 학습 기록만 저장해요.</div></section>`;
+}
+function bindSync() {
+  const lb = document.querySelector('[data-act="login"]'); if (lb) lb.onclick = () => syncLogin($('#snick').value, $('#spin').value);
+  const pi = $('#spin'); if (pi) pi.onkeydown = e => { if (e.key === 'Enter') lb.click(); };
+  const lo = document.querySelector('[data-act="logout"]'); if (lo) lo.onclick = () => { ACCT = null; saveAcct(); toast('로그아웃했어요 · 기록은 이 기기에 남아 있어요'); render(); };
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ACCT) pullSync(false); });
+window.addEventListener('online', () => { if (ACCT && ACCT.dirty) pushSync(); });
+
 render();
+if (ACCT) pullSync(false);
 </script>
 </body>
 </html>
