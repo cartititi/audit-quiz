@@ -252,7 +252,7 @@ function homeView() {
     <p class="small muted" style="margin:0">교재 ${CHS.join('·')}장 연습문제와 해답편을 사진에서 원문 그대로 옮겼어요. 해설·답안도 해답편 문장 그대로예요.</p>
     <div class="filt">${[0, ...CHS].map(c => `<button class="${S.ch === c ? 'on' : ''}" data-ch="${c}">${c ? c + '장' : '전체'}</button>`).join('')}</div>
     ${S.ch ? `<div class="small muted">${S.ch}장 ${esc(CHN[S.ch])}</div>` : ''}
-    <button class="tile" data-must style="min-height:0;border-color:var(--accent);border-width:2px"><span class="eyebrow">★ 무조건 외울 서술형 5개</span><b>9장 서술⑥ · 14장 서술① · 7장 서술③ · 12장 서술① · 16장 서술⑦</b><span class="small muted">교수님 코멘트와 딱 맞는 교재 문제 · 답은 해답편 원문 · 선정은 Claude</span></button>
+    <button class="tile" data-must style="min-height:0;border-color:var(--accent);border-width:2px"><span class="eyebrow">★ 무조건 외울 서술형 8개 (순위순)</span><b>9장 서술⑥ · 14장 서술① · 13장 서술② · 9장 서술⑦ · 7장 서술③ · 12장 서술① · 9장 사례 · 16장 서술⑦</b><span class="small muted">시험 코멘트 + 교안 수업 메모 강조를 겹쳐 고름 · 답은 해답편 원문 · 선정은 Claude</span></button>
     <button class="tile" data-go="note" style="min-height:0;border-color:var(--accent)"><span class="eyebrow">교안 완벽정리 노트 · 인쇄 가능</span><b>감사인의 1년으로 읽는 기말 범위 (6~16장 + 회계추정치)</b><span class="small muted">교안 슬라이드·수업 메모를 이야기 순서로 정리 · Claude 정리</span></button>
     <button class="tile" data-go="calc" style="min-height:0"><span class="eyebrow">★ 분석적 절차 계산 연습</span><b>매입채무 회전율·회전기일 · 이자비용 테스트 (3문제)</b><span class="small muted">교재에 없는 매입채무 계산 연습 · Claude가 만든 문제</span></button>
     <div class="grid2">
@@ -844,7 +844,7 @@ function bind() {
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => back());
   document.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { S.ch = +b.dataset.ch; save(); render(); });
   document.querySelectorAll('[data-memoch]').forEach(b => b.onclick = () => { memoCh = b.dataset.memoch; render(); });
-  document.querySelectorAll('[data-must]').forEach(x => x.onclick = () => start('essay', ["TB9-E6-1", "TB14-E1-1", "TB7-E3-1", "TB7-E3-2", "TB7-E3-3", "TB12-E1-1", "TB16-E7-1"], '무조건 외울 서술형 5'));
+  document.querySelectorAll('[data-must]').forEach(x => x.onclick = () => start('essay', ["TB9-E6-1", "TB14-E1-1", "TB13-E2-1", "TB13-E2-2", "TB13-E2-3", "TB9-E7-1", "TB9-E7-2", "TB9-E7-3", "TB9-E7-4", "TB7-E3-1", "TB7-E3-2", "TB7-E3-3", "TB12-E1-1", "TB9-C1-1", "TB9-C1-2", "TB16-E7-1"], '무조건 외울 서술형 8'));
   document.querySelectorAll('[data-note]').forEach(b => b.onclick = () => { const g = b.dataset.note; start('essay', QS.filter(q => q.tg === g).map(q => q.id), '노트 · ' + GM[g].name); });
   { const pb = document.querySelector('[data-act="notePrint"]'); if (pb) pb.onclick = () => window.print(); }
   document.querySelectorAll('[data-mapch]').forEach(b => b.onclick = () => { S.ch = +b.dataset.mapch; save(); go('list', 'essay'); });
